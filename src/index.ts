@@ -64,9 +64,9 @@ async function resolveKey(
   const env = process.env.MAGPIE_API_KEY?.trim()
   if (env) return { key: env, source: "MAGPIE_API_KEY" }
 
-  // OpenCode's own account storage. The integration id is the provider id when a
-  // magpie provider is declared in opencode.jsonc (its env or a saved key), which
-  // is what makes `opencode auth login magpie --method key` save a usable key.
+  // OpenCode's own account storage. setup registers this integration and its key
+  // method before resolving the key, so `opencode auth login magpie --method key`
+  // works without a separate providers.magpie declaration.
   try {
     const connection = await ctx.integration.connection.active(providerID)
     const credential = connection ? await ctx.integration.connection.resolve(connection) : undefined
@@ -100,6 +100,9 @@ export default Plugin.define({
       websearch?: unknown
       websearchID?: unknown
       websearchURL?: unknown
+      mcp?: unknown
+      mcpName?: unknown
+      mcpURL?: unknown
     }
     if (typeof o.baseURL !== "string") throw new Error("deka-opencode-magpie-connect: option baseURL is required")
     const baseURL = o.baseURL.replace(/\/+$/, "")
@@ -107,6 +110,29 @@ export default Plugin.define({
     const name = typeof o.name === "string" ? o.name : "Magpie"
     const websearch = o.websearch !== false
     const websearchID = typeof o.websearchID === "string" ? o.websearchID : "magpie"
+    const mcp = o.mcp === true
+    const mcpName = typeof o.mcpName === "string" && o.mcpName ? o.mcpName : "magpie-hub"
+
+    // Register the login integration before resolving credentials. Method update
+    // creates the integration when it does not exist yet, as OpenCode's built-in
+    // provider plugins do. This makes both `/connect` and `opencode auth login
+    // magpie --method key` available with only the plugin configured.
+    await ctx.integration.transform((editor) => {
+      editor.update(id, (integration) => {
+        integration.name = name
+      })
+      editor.method.update({
+        integrationID: id,
+        method: { type: "key", label: "Magpie gateway API key" },
+      })
+      if (!process.env.MAGPIE_API_KEY?.trim()) {
+        editor.method.update({
+          integrationID: id,
+          method: { type: "env", names: ["MAGPIE_API_KEY"] },
+        })
+      }
+    })
+
     const { key, source } = await resolveKey(ctx, id)
     const cacheFile = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "deka-opencode-magpie-connect", `${id}.json`)
 
@@ -134,6 +160,7 @@ export default Plugin.define({
       editor.add({
         info: {
           ...Provider.Info.empty(Provider.ID.make(id)),
+          integrationID: id,
           name,
           activation: "enabled",
           package: "@opencode/ai/providers/openai-compatible",
@@ -163,6 +190,20 @@ export default Plugin.define({
               time: result.time,
             }))
           },
+        })
+      })
+    }
+
+    if (mcp) {
+      const mcpURL =
+        typeof o.mcpURL === "string" ? o.mcpURL : new URL("/mcp/magpie/hub", baseURL).toString()
+      await ctx.mcp.transform((editor) => {
+        editor.set(mcpName, {
+          type: "remote",
+          url: mcpURL,
+          headers: { Authorization: `Bearer ${key}` },
+          oauth: false,
+          disabled: false,
         })
       })
     }

@@ -21,7 +21,7 @@ The gateway key is resolved in this order:
    # or /connect → magpie → Manually enter API Key in the TUI
    ```
 
-   `opencode auth login` offers a provider when its id exists in the config or as a registered integration. If the picker doesn't list `magpie`, declare it first in `opencode.jsonc` (any provider entry with that id works, even with no models), log in, then let the plugin's registration take over.
+   The plugin registers the `magpie` integration and its API-key method automatically, so no separate `providers.magpie` declaration is needed. The same saved credential is used for models, native web search, and the optional MCP hub.
 
 3. **The `keyFile` option**: a file holding the key (`~` is expanded).
 
@@ -79,6 +79,26 @@ The stock `web_search` tool now uses Magpie's configured search backend and retu
 ```
 
 Magpie currently returns numbered text results, which the plugin converts to OpenCode's result shape. It also accepts structured results if Magpie supplies them in the future.
+
+## Optional MCP hub
+
+MCP registration is **disabled by default**. Set `"mcp": true` in the plugin options to register Magpie's remote hub as `magpie-hub`:
+
+```jsonc
+{
+  "plugins": [{
+    "package": "/absolute/path/to/deka-opencode-magpie-connect",
+    "options": {
+      "baseURL": "https://magpie.example.com/v1",
+      "mcp": true
+      // optional: "mcpName": "magpie-hub",
+      // "mcpURL": "https://magpie.example.com/mcp/magpie/hub"
+    }
+  }]
+}
+```
+
+The hub URL defaults to `/mcp/magpie/hub` on the `baseURL` origin. It reuses the same resolved gateway key as models and native web search. This is a real MCP server registration, separate from the native web-search provider above.
 
 ## Develop
 
