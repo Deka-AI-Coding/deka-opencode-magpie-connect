@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { Model, Plugin, Provider } from "@opencode/plugin"
+import { searchMagpie } from "./websearch"
 
 // One entry of Magpie's /v1/models (only the fields used here).
 type Raw = {
@@ -90,11 +91,22 @@ async function resolveKey(
 export default Plugin.define({
   id: "deka-opencode-magpie-connect",
   async setup(ctx) {
-    const o = ctx.options as { baseURL?: unknown; keyFile?: unknown; id?: unknown; name?: unknown; refreshMinutes?: unknown }
+    const o = ctx.options as {
+      baseURL?: unknown
+      keyFile?: unknown
+      id?: unknown
+      name?: unknown
+      refreshMinutes?: unknown
+      websearch?: unknown
+      websearchID?: unknown
+      websearchURL?: unknown
+    }
     if (typeof o.baseURL !== "string") throw new Error("deka-opencode-magpie-connect: option baseURL is required")
     const baseURL = o.baseURL.replace(/\/+$/, "")
     const id = typeof o.id === "string" ? o.id : "magpie"
     const name = typeof o.name === "string" ? o.name : "Magpie"
+    const websearch = o.websearch !== false
+    const websearchID = typeof o.websearchID === "string" ? o.websearchID : "magpie"
     const { key, source } = await resolveKey(ctx, id)
     const cacheFile = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "deka-opencode-magpie-connect", `${id}.json`)
 
@@ -130,6 +142,30 @@ export default Plugin.define({
         models: toModels(id, list),
       })
     })
+
+    if (websearch) {
+      // baseURL normally ends in /v1; Magpie's MCP endpoints live at the origin root.
+      // websearchURL overrides this for a gateway with a non-standard layout.
+      const websearchURL =
+        typeof o.websearchURL === "string"
+          ? o.websearchURL
+          : new URL("/mcp/magpie/web-search", baseURL).toString()
+      await ctx.websearch.transform((editor) => {
+        editor.add({
+          id: websearchID,
+          name: `${name} Web Search`,
+          execute: async ({ query }, { signal }) => {
+            const results = await searchMagpie({ url: websearchURL, key, query, signal })
+            return results.map((result) => ({
+              url: result.url,
+              ...(result.title ? { title: result.title } : {}),
+              ...(result.content ? { content: result.content } : {}),
+              time: result.time,
+            }))
+          },
+        })
+      })
+    }
 
     // The background service lives for days: pick up models Magpie adds meanwhile.
     const minutes = typeof o.refreshMinutes === "number" && o.refreshMinutes > 0 ? o.refreshMinutes : 60

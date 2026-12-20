@@ -1,4 +1,4 @@
-deka-opencode-magpie-connect is an OpenCode V2 plugin for a Magpie gateway: it registers a provider whose models come from Magpie's `/v1/models`, so no model list has to be written into `opencode.jsonc` or kept up to date by hand.
+deka-opencode-magpie-connect is an OpenCode V2 plugin for a Magpie gateway: it registers a provider whose models come from Magpie's `/v1/models`, so no model list has to be written into `opencode.jsonc` or kept up to date by hand. It also registers Magpie as a provider for OpenCode's native `web_search` tool.
 
 Each model gets Magpie's label, context and output limits, input types (text, image, pdf, …) and reasoning levels (low … max, as OpenCode variants). The list is read when OpenCode starts and again every hour. If Magpie can't be reached, the last list saved in `$XDG_CACHE_HOME/deka-opencode-magpie-connect/<id>.json` is used.
 
@@ -47,6 +47,38 @@ Add it to `opencode.jsonc`:
 OpenCode picks up the change by itself (or run `opencode service restart`). Models appear as `magpie/<provider>/<model>`, e.g. `magpie/group/auto-strata#high`.
 
 If `opencode.jsonc` already declares a `providers.magpie` entry (e.g. hand-written models or `discovery`), remove it: the plugin registers the same provider id, and duplicate declarations fight over it.
+
+## Native web search
+
+Magpie advertises search at `/mcp/magpie/web-search`, using MCP Streamable HTTP rather than a plain REST endpoint. The plugin implements that protocol internally and registers a native OpenCode websearch provider. It does **not** add an MCP server or a separate MCP search tool.
+
+Select it in `opencode.jsonc`:
+
+```jsonc
+{
+  "websearch": {
+    "provider": "magpie"
+  }
+}
+```
+
+The stock `web_search` tool now uses Magpie's configured search backend and returns normal OpenCode results with titles, URLs and content. Search options default to eight results with high context. The endpoint defaults to `/mcp/magpie/web-search` on the `baseURL` origin; plugin options can customize it:
+
+```jsonc
+{
+  "plugins": [{
+    "package": "/absolute/path/to/deka-opencode-magpie-connect",
+    "options": {
+      "baseURL": "https://magpie.example.com/v1",
+      // optional: "websearch": false,
+      // "websearchID": "magpie",
+      // "websearchURL": "https://magpie.example.com/mcp/magpie/web-search"
+    }
+  }]
+}
+```
+
+Magpie currently returns numbered text results, which the plugin converts to OpenCode's result shape. It also accepts structured results if Magpie supplies them in the future.
 
 ## Develop
 

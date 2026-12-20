@@ -1,7 +1,7 @@
 {
   "name": "deka-opencode-magpie-connect",
-  "version": "0.1.0",
-  "description": "OpenCode V2 plugin: Magpie gateway models from its /v1/models, authenticated with MAGPIE_API_KEY or `opencode auth login`",
+  "version": "0.2.0",
+  "description": "OpenCode V2 plugin: Magpie gateway models and native web search, authenticated with MAGPIE_API_KEY or `opencode auth login`",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
