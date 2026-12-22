@@ -1,4 +1,4 @@
-deka-opencode-magpie-connect is an OpenCode V2 plugin for a Magpie gateway: it registers a provider whose models come from Magpie's `/v1/models`, so no model list has to be written into `opencode.jsonc` or kept up to date by hand. It also registers Magpie as a provider for OpenCode's native `web_search` tool.
+deka-opencode-magpie-connect is an OpenCode V2 plugin for a Magpie gateway: it registers a provider whose models come from Magpie's `/v1/models`, so no model list has to be written into `opencode.jsonc` or kept up to date by hand. It uses Magpie's OpenAI-compatible Responses API (`/responses`) rather than Chat Completions. It also registers Magpie as a provider for OpenCode's native `web_search` tool.
 
 Each model gets Magpie's label, context and output limits, input types (text, image, pdf, …) and reasoning levels (low … max, as OpenCode variants). The list is read when OpenCode starts and again every hour. If Magpie can't be reached, the last list saved in `$XDG_CACHE_HOME/deka-opencode-magpie-connect/<id>.json` is used.
 

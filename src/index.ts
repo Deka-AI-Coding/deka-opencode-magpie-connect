@@ -125,7 +125,7 @@ export default Plugin.define({
           integrationID,
           name,
           activation: auth ? "enabled" : "auto",
-          package: "@opencode/ai/providers/openai-compatible",
+          package: "@opencode/ai/providers/openai-compatible/responses",
           settings: { baseURL, ...(auth ? { apiKey: auth.key } : {}) },
         },
         models: toModels(id, list),
