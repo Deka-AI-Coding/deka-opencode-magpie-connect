@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { Model, Plugin, Provider } from "@opencode/plugin"
+import { Integration, Model, Plugin, Provider } from "@opencode/plugin"
+import { authenticationHelp, resolveKey, sameAuth } from "./auth"
 import { searchMagpie } from "./websearch"
 
 // One entry of Magpie's /v1/models (only the fields used here).
@@ -51,43 +52,6 @@ export function parseList(body: unknown): Raw[] {
   return data.filter((m): m is Raw => typeof m?.id === "string" && m.id !== "")
 }
 
-const home = (p: string) => (p.startsWith("~/") ? join(homedir(), p.slice(2)) : p)
-
-// The gateway key, in the order the user chose:
-// 1. MAGPIE_API_KEY on the server process (opencode service set env MAGPIE_API_KEY ...)
-// 2. the key saved by `opencode auth login` / /connect (credential store)
-// 3. the "keyFile" option, a file holding the key
-async function resolveKey(
-  ctx: { options: Record<string, unknown>; integration: { connection: { active(id: string): Promise<unknown>; resolve(c: unknown): Promise<{ key?: string } | undefined> } } },
-  providerID: string,
-): Promise<{ key: string; source: string }> {
-  const env = process.env.MAGPIE_API_KEY?.trim()
-  if (env) return { key: env, source: "MAGPIE_API_KEY" }
-
-  // OpenCode's own account storage. setup registers this integration and its key
-  // method before resolving the key, so `opencode auth login magpie --method key`
-  // works without a separate providers.magpie declaration.
-  try {
-    const connection = await ctx.integration.connection.active(providerID)
-    const credential = connection ? await ctx.integration.connection.resolve(connection) : undefined
-    const key = credential?.key?.trim()
-    if (key) return { key, source: "opencode auth" }
-  } catch {
-    // an unconnected provider throws here; fall through to the key file
-  }
-
-  const keyFile = ctx.options.keyFile
-  if (typeof keyFile === "string" && keyFile !== "") {
-    const key = (await readFile(home(keyFile), "utf8")).trim()
-    if (key) return { key, source: keyFile }
-  }
-
-  throw new Error(
-    `deka-opencode-magpie-connect: no Magpie key. Set MAGPIE_API_KEY (opencode service set env MAGPIE_API_KEY <key>), ` +
-      `run "opencode auth login magpie --method key", or set the "keyFile" option.`,
-  )
-}
-
 export default Plugin.define({
   id: "deka-opencode-magpie-connect",
   async setup(ctx) {
@@ -107,16 +71,15 @@ export default Plugin.define({
     if (typeof o.baseURL !== "string") throw new Error("deka-opencode-magpie-connect: option baseURL is required")
     const baseURL = o.baseURL.replace(/\/+$/, "")
     const id = typeof o.id === "string" ? o.id : "magpie"
+    const integrationID = Integration.ID.make(id)
     const name = typeof o.name === "string" ? o.name : "Magpie"
     const websearch = o.websearch !== false
     const websearchID = typeof o.websearchID === "string" ? o.websearchID : "magpie"
     const mcp = o.mcp === true
     const mcpName = typeof o.mcpName === "string" && o.mcpName ? o.mcpName : "magpie-hub"
 
-    // Register the login integration before resolving credentials. Method update
-    // creates the integration when it does not exist yet, as OpenCode's built-in
-    // provider plugins do. This makes both `/connect` and `opencode auth login
-    // magpie --method key` available with only the plugin configured.
+    // Registration must finish even when no key exists, otherwise OpenCode rolls
+    // back the integration and /connect cannot be used to recover the plugin.
     await ctx.integration.transform((editor) => {
       editor.update(id, (integration) => {
         integration.name = name
@@ -125,46 +88,45 @@ export default Plugin.define({
         integrationID: id,
         method: { type: "key", label: "Magpie gateway API key" },
       })
-      if (!process.env.MAGPIE_API_KEY?.trim()) {
-        editor.method.update({
-          integrationID: id,
-          method: { type: "env", names: ["MAGPIE_API_KEY"] },
-        })
-      }
+      editor.method.update({
+        integrationID: id,
+        method: { type: "env", names: ["MAGPIE_API_KEY"] },
+      })
     })
 
-    const { key, source } = await resolveKey(ctx, id)
     const cacheFile = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "deka-opencode-magpie-connect", `${id}.json`)
+    let auth = await resolveKey(ctx, id)
+    let list = await readFile(cacheFile, "utf8")
+      .then((text) => parseList({ data: JSON.parse(text) }))
+      .catch(() => [] as Raw[])
+    let initialized = false
 
-    const fetchList = async () => {
+    if (!auth) {
+      console.warn(`deka-opencode-magpie-connect: no Magpie key; provider is inactive until authenticated. ${authenticationHelp}`)
+    }
+
+    const fetchList = async (key: string) => {
       const res = await fetch(`${baseURL}/models`, {
         headers: { authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(10_000),
       })
       if (!res.ok) throw new Error(`GET ${baseURL}/models: HTTP ${res.status}`)
-      const list = parseList(await res.json())
+      const next = parseList(await res.json())
       await mkdir(dirname(cacheFile), { recursive: true })
-      await writeFile(cacheFile, JSON.stringify(list), { mode: 0o600 })
-      return list
+      await writeFile(cacheFile, JSON.stringify(next), { mode: 0o600 })
+      return next
     }
 
-    let list: Raw[]
-    try {
-      list = await fetchList()
-    } catch (e) {
-      console.error(`deka-opencode-magpie-connect: ${e}; using the last saved list (key source: ${source})`)
-      list = await readFile(cacheFile, "utf8").then(JSON.parse, () => [])
-    }
-
+    // Transforms are repeatable and read the latest state on every reload.
     await ctx.provider.transform((editor) => {
       editor.add({
         info: {
           ...Provider.Info.empty(Provider.ID.make(id)),
-          integrationID: id,
+          integrationID,
           name,
-          activation: "enabled",
+          activation: auth ? "enabled" : "auto",
           package: "@opencode/ai/providers/openai-compatible",
-          settings: { baseURL, apiKey: key },
+          settings: { baseURL, ...(auth ? { apiKey: auth.key } : {}) },
         },
         models: toModels(id, list),
       })
@@ -182,7 +144,11 @@ export default Plugin.define({
           id: websearchID,
           name: `${name} Web Search`,
           execute: async ({ query }, { signal }) => {
-            const results = await searchMagpie({ url: websearchURL, key, query, signal })
+            // Resolve at use time so a login takes effect even before the event
+            // refresh has finished. Never issue a request with an empty key.
+            const credential = await resolveKey(ctx, id)
+            if (!credential) throw new Error(`deka-opencode-magpie-connect: no Magpie key. ${authenticationHelp}`)
+            const results = await searchMagpie({ url: websearchURL, key: credential.key, query, signal })
             return results.map((result) => ({
               url: result.url,
               ...(result.title ? { title: result.title } : {}),
@@ -201,25 +167,75 @@ export default Plugin.define({
         editor.set(mcpName, {
           type: "remote",
           url: mcpURL,
-          headers: { Authorization: `Bearer ${key}` },
+          headers: auth ? { Authorization: `Bearer ${auth.key}` } : {},
           oauth: false,
-          disabled: false,
+          disabled: !auth,
         })
       })
     }
 
-    // The background service lives for days: pick up models Magpie adds meanwhile.
-    const minutes = typeof o.refreshMinutes === "number" && o.refreshMinutes > 0 ? o.refreshMinutes : 60
-    const timer = setInterval(async () => {
-      try {
-        const next = await fetchList()
-        if (JSON.stringify(next) === JSON.stringify(list)) return
-        list = next
-        await ctx.provider.reload()
-      } catch (e) {
-        console.error(`deka-opencode-magpie-connect: refresh failed: ${e}`)
+    const reload = async () => {
+      await Promise.all([
+        ctx.provider.reload(),
+        ...(websearch ? [ctx.websearch.reload()] : []),
+        ...(mcp ? [ctx.mcp.reload()] : []),
+      ])
+    }
+
+    const refreshNow = async () => {
+      const previous = auth
+      auth = await resolveKey(ctx, id)
+      const authChanged = !sameAuth(previous, auth)
+      let listChanged = false
+
+      if (auth) {
+        try {
+          const next = await fetchList(auth.key)
+          listChanged = JSON.stringify(next) !== JSON.stringify(list)
+          list = next
+        } catch (e) {
+          console.error(`deka-opencode-magpie-connect: ${e}; using the last saved list (key source: ${auth.source})`)
+        }
       }
-    }, minutes * 60_000)
-    return () => clearInterval(timer)
+
+      if (authChanged || listChanged || !initialized) await reload()
+      initialized = true
+    }
+
+    // Serialize credential events and timer refreshes so an older request cannot
+    // overwrite newer authentication state.
+    let queue = Promise.resolve()
+    const refresh = () => {
+      queue = queue.then(refreshNow, refreshNow).catch((e) => {
+        console.error(`deka-opencode-magpie-connect: refresh failed: ${e}`)
+      })
+      return queue
+    }
+
+    // Start listening before the initial refresh, but never await the long-lived
+    // stream itself. A login during startup is queued behind that refresh.
+    const controller = new AbortController()
+    void (async () => {
+      try {
+        for await (const event of ctx.event.subscribe({
+          types: ["credential.updated", "credential.switched"],
+          signal: controller.signal,
+        })) {
+          if (event.data.integrationID === id) await refresh()
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) console.error(`deka-opencode-magpie-connect: credential watch failed: ${e}`)
+      }
+    })()
+
+    await refresh()
+
+    // Also picks up keyFile and process-environment changes without a credential event.
+    const minutes = typeof o.refreshMinutes === "number" && o.refreshMinutes > 0 ? o.refreshMinutes : 60
+    const timer = setInterval(() => void refresh(), minutes * 60_000)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+    }
   },
 })

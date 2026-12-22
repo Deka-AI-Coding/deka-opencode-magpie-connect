@@ -23,7 +23,9 @@ The gateway key is resolved in this order:
 
    The plugin registers the `magpie` integration and its API-key method automatically, so no separate `providers.magpie` declaration is needed. The same saved credential is used for models, native web search, and the optional MCP hub.
 
-3. **The `keyFile` option**: a file holding the key (`~` is expanded).
+   **A key is not required at startup.** The plugin and login methods still register when no credential exists; the provider stays inactive and no gateway request is made. After `/connect` or `opencode auth login magpie --method key`, the plugin resolves the new credential and activates without a restart.
+
+3. **The `keyFile` option**: a file holding the key (`~` is expanded). A missing key file does not prevent keyless registration.
 
 ## Install
 
