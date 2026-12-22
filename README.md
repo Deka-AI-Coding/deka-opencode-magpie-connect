@@ -112,4 +112,4 @@ bun test
 
 ## License
 
-MIT
+MIT. This project is based on [opencode-magpie-models](https://github.com/seanmamasde/opencode-magpie-models) by seanmamasde; the original MIT license is preserved verbatim in [LICENSE.opencode-magpie-models.md](LICENSE.opencode-magpie-models.md).
