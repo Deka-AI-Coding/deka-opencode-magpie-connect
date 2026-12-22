@@ -49,6 +49,26 @@ describe("resolveKey", () => {
     expect(await resolveKey(ctx, "magpie")).toEqual({ key: "saved-key", source: "opencode auth" })
   })
 
+  test("uses a configured feature env var and falls back to MAGPIE_API_KEY", async () => {
+    process.env.MAGPIE_WEBSEARCH_API_KEY = " in-use "
+    process.env.MAGPIE_API_KEY = " base "
+    try {
+      expect(await resolveKey(context(), "magpie", "MAGPIE_WEBSEARCH_API_KEY")).toEqual({
+        key: "in-use",
+        source: "MAGPIE_WEBSEARCH_API_KEY",
+      })
+      expect(await resolveKey(context(), "magpie", "MAGPIE_MISSING_KEY")).toEqual({
+        key: "base",
+        source: "MAGPIE_API_KEY",
+      })
+      delete process.env.MAGPIE_API_KEY
+      expect(await resolveKey(context(), "magpie", "MAGPIE_MISSING_KEY")).toBeUndefined()
+    } finally {
+      delete process.env.MAGPIE_WEBSEARCH_API_KEY
+      delete process.env.MAGPIE_API_KEY
+    }
+  })
+
   test("reads a keyFile and compares authentication state", async () => {
     delete process.env.MAGPIE_API_KEY
     process.env.TMPDIR = temporaryRoot

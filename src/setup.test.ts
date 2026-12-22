@@ -7,6 +7,8 @@ type Context = Parameters<typeof plugin.setup>[0]
 
 const original = {
   key: process.env.MAGPIE_API_KEY,
+  websearchKey: process.env.MAGPIE_WEBSEARCH_API_KEY,
+  mcpKey: process.env.MAGPIE_MCP_API_KEY,
   cache: process.env.XDG_CACHE_HOME,
   tmp: process.env.TMPDIR,
 }
@@ -16,6 +18,10 @@ const temporaryRoot = "/tmp/opencode/magpie-unit"
 afterEach(async () => {
   if (original.key === undefined) delete process.env.MAGPIE_API_KEY
   else process.env.MAGPIE_API_KEY = original.key
+  if (original.websearchKey === undefined) delete process.env.MAGPIE_WEBSEARCH_API_KEY
+  else process.env.MAGPIE_WEBSEARCH_API_KEY = original.websearchKey
+  if (original.mcpKey === undefined) delete process.env.MAGPIE_MCP_API_KEY
+  else process.env.MAGPIE_MCP_API_KEY = original.mcpKey
   if (original.cache === undefined) delete process.env.XDG_CACHE_HOME
   else process.env.XDG_CACHE_HOME = original.cache
   if (original.tmp === undefined) delete process.env.TMPDIR
@@ -158,6 +164,49 @@ test("registers without a key and activates after a credential event", async () 
     expect(h.counts.provider).toBeGreaterThanOrEqual(2)
     expect(h.counts.search).toBeGreaterThanOrEqual(2)
     expect(h.counts.server).toBeGreaterThanOrEqual(2)
+    await cleanup?.()
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test("uses separate env-var config for web search and MCP", async () => {
+  delete process.env.MAGPIE_API_KEY
+  process.env.MAGPIE_WEBSEARCH_API_KEY = "search-key"
+  process.env.MAGPIE_MCP_API_KEY = "mcp-key"
+  await mkdir(temporaryRoot, { recursive: true })
+  directory = await mkdtemp(join(temporaryRoot, "setup-env-"))
+  process.env.XDG_CACHE_HOME = join(directory, "cache")
+  process.env.TMPDIR = directory
+  const h = harness()
+  h.ctx.options = {
+    baseURL: "http://127.0.0.1:1/v1",
+    mcp: true,
+    websearchEnv: "MAGPIE_WEBSEARCH_API_KEY",
+    mcpEnv: "MAGPIE_MCP_API_KEY",
+  }
+  const originalFetch = globalThis.fetch
+  const authorizations: string[] = []
+  globalThis.fetch = async (input, init) => {
+    const headers = new Headers(init?.headers)
+    authorizations.push(headers.get("authorization") ?? "")
+    const url = String(input)
+    if (url.endsWith("/models")) return Response.json({ data: [] })
+    const message = JSON.parse(String(init?.body ?? "{}"))
+    if (message.method === "initialize") return Response.json({ jsonrpc: "2.0", id: 1, result: {} })
+    if (message.method === "notifications/initialized") return new Response("", { status: 202 })
+    return Response.json({
+      jsonrpc: "2.0",
+      id: 2,
+      result: { content: [{ type: "text", text: "No results found." }] },
+    })
+  }
+  try {
+    const cleanup = await plugin.setup(h.ctx)
+    expect(h.servers.get("magpie-hub").disabled).toBeFalse()
+    expect(h.servers.get("magpie-hub").headers.Authorization).toBe("Bearer mcp-key")
+    await h.searches[0].execute({ query: "magpie" }, { signal: new AbortController().signal })
+    expect(authorizations).toContain("Bearer search-key")
     await cleanup?.()
   } finally {
     globalThis.fetch = originalFetch

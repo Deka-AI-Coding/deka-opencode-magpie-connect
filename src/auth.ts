@@ -22,14 +22,22 @@ type AuthContext = {
 }
 
 // The gateway key, in the order the user chose:
-// 1. MAGPIE_API_KEY on the server process (opencode service set env MAGPIE_API_KEY ...)
-// 2. the key saved by `opencode auth login` / /connect (credential store)
-// 3. the "keyFile" option, a file holding the key
+// 1. the feature's configured API-key environment variable (when given)
+// 2. MAGPIE_API_KEY on the server process (opencode service set env MAGPIE_API_KEY ...)
+// 3. the key saved by `opencode auth login` / /connect (credential store)
+// 4. the "keyFile" option, a file holding the key
 // Missing credentials are normal during setup. Returning undefined lets the plugin
 // finish registration so /connect and `opencode auth login magpie` remain available.
-export async function resolveKey(ctx: AuthContext, providerID: string): Promise<ResolvedKey | undefined> {
-  const env = process.env.MAGPIE_API_KEY?.trim()
-  if (env) return { key: env, source: "MAGPIE_API_KEY" }
+export async function resolveKey(
+  ctx: AuthContext,
+  providerID: string,
+  envName = "MAGPIE_API_KEY",
+): Promise<ResolvedKey | undefined> {
+  const envNames = envName && envName !== "MAGPIE_API_KEY" ? [envName, "MAGPIE_API_KEY"] : ["MAGPIE_API_KEY"]
+  for (const name of envNames) {
+    const env = process.env[name]?.trim()
+    if (env) return { key: env, source: name }
+  }
 
   try {
     const connection = await ctx.integration.connection.active(providerID)

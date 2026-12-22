@@ -64,9 +64,11 @@ export default Plugin.define({
       websearch?: unknown
       websearchID?: unknown
       websearchURL?: unknown
+      websearchEnv?: unknown
       mcp?: unknown
       mcpName?: unknown
       mcpURL?: unknown
+      mcpEnv?: unknown
     }
     if (typeof o.baseURL !== "string") throw new Error("deka-opencode-magpie-connect: option baseURL is required")
     const baseURL = o.baseURL.replace(/\/+$/, "")
@@ -75,8 +77,11 @@ export default Plugin.define({
     const name = typeof o.name === "string" ? o.name : "Magpie"
     const websearch = o.websearch !== false
     const websearchID = typeof o.websearchID === "string" ? o.websearchID : "magpie"
+    const websearchEnv =
+      typeof o.websearchEnv === "string" && o.websearchEnv.trim() ? o.websearchEnv.trim() : "MAGPIE_API_KEY"
     const mcp = o.mcp === true
     const mcpName = typeof o.mcpName === "string" && o.mcpName ? o.mcpName : "magpie-hub"
+    const mcpEnv = typeof o.mcpEnv === "string" && o.mcpEnv.trim() ? o.mcpEnv.trim() : "MAGPIE_API_KEY"
 
     // Registration must finish even when no key exists, otherwise OpenCode rolls
     // back the integration and /connect cannot be used to recover the plugin.
@@ -96,6 +101,7 @@ export default Plugin.define({
 
     const cacheFile = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "deka-opencode-magpie-connect", `${id}.json`)
     let auth = await resolveKey(ctx, id)
+    let mcpAuth = mcp ? await resolveKey(ctx, id, mcpEnv) : undefined
     let list = await readFile(cacheFile, "utf8")
       .then((text) => parseList({ data: JSON.parse(text) }))
       .catch(() => [] as Raw[])
@@ -146,7 +152,7 @@ export default Plugin.define({
           execute: async ({ query }, { signal }) => {
             // Resolve at use time so a login takes effect even before the event
             // refresh has finished. Never issue a request with an empty key.
-            const credential = await resolveKey(ctx, id)
+            const credential = await resolveKey(ctx, id, websearchEnv)
             if (!credential) throw new Error(`deka-opencode-magpie-connect: no Magpie key. ${authenticationHelp}`)
             const results = await searchMagpie({ url: websearchURL, key: credential.key, query, signal })
             return results.map((result) => ({
@@ -167,9 +173,9 @@ export default Plugin.define({
         editor.set(mcpName, {
           type: "remote",
           url: mcpURL,
-          headers: auth ? { Authorization: `Bearer ${auth.key}` } : {},
+          headers: mcpAuth ? { Authorization: `Bearer ${mcpAuth.key}` } : {},
           oauth: false,
-          disabled: !auth,
+          disabled: !mcpAuth,
         })
       })
     }
@@ -184,8 +190,11 @@ export default Plugin.define({
 
     const refreshNow = async () => {
       const previous = auth
+      const previousMcp = mcpAuth
       auth = await resolveKey(ctx, id)
+      mcpAuth = mcp ? await resolveKey(ctx, id, mcpEnv) : undefined
       const authChanged = !sameAuth(previous, auth)
+      const mcpAuthChanged = !sameAuth(previousMcp, mcpAuth)
       let listChanged = false
 
       if (auth) {
@@ -198,7 +207,7 @@ export default Plugin.define({
         }
       }
 
-      if (authChanged || listChanged || !initialized) await reload()
+      if (authChanged || mcpAuthChanged || listChanged || !initialized) await reload()
       initialized = true
     }
 

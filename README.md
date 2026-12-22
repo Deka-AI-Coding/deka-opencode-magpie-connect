@@ -64,7 +64,7 @@ Select it in `opencode.jsonc`:
 }
 ```
 
-The stock `web_search` tool now uses Magpie's configured search backend and returns normal OpenCode results with titles, URLs and content. Search options default to eight results with high context. The endpoint defaults to `/mcp/magpie/web-search` on the `baseURL` origin; plugin options can customize it:
+The stock `web_search` tool now uses Magpie's configured search backend and returns normal OpenCode results with titles, URLs and content. Search options default to eight results with high context. The endpoint defaults to `/mcp/magpie/web-search` on the `baseURL` origin; plugin options can customize it. `websearchEnv` names an environment variable checked first for the web-search key (default `MAGPIE_API_KEY`), falling back to the normal credential resolution.
 
 ```jsonc
 {
@@ -74,7 +74,8 @@ The stock `web_search` tool now uses Magpie's configured search backend and retu
       "baseURL": "https://magpie.example.com/v1",
       // optional: "websearch": false,
       // "websearchID": "magpie",
-      // "websearchURL": "https://magpie.example.com/mcp/magpie/web-search"
+      // "websearchURL": "https://magpie.example.com/mcp/magpie/web-search",
+      // "websearchEnv": "MAGPIE_WEBSEARCH_API_KEY"
     }
   }]
 }
@@ -94,13 +95,14 @@ MCP registration is **disabled by default**. Set `"mcp": true` in the plugin opt
       "baseURL": "https://magpie.example.com/v1",
       "mcp": true
       // optional: "mcpName": "magpie-hub",
-      // "mcpURL": "https://magpie.example.com/mcp/magpie/hub"
+      // "mcpURL": "https://magpie.example.com/mcp/magpie/hub",
+      // "mcpEnv": "MAGPIE_MCP_API_KEY"
     }
   }]
 }
 ```
 
-The hub URL defaults to `/mcp/magpie/hub` on the `baseURL` origin. It reuses the same resolved gateway key as models and native web search. This is a real MCP server registration, separate from the native web-search provider above.
+The hub URL defaults to `/mcp/magpie/hub` on the `baseURL` origin. It uses `mcpEnv` for its key (default `MAGPIE_API_KEY`), falling back to the same resolved gateway key as models and native web search. This is a real MCP server registration, separate from the native web-search provider above.
 
 ## Develop
 
