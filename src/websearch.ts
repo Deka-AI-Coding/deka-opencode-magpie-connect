@@ -12,6 +12,7 @@ type McpResponse = {
       content?: Array<{ type?: string; text?: string }>
       structuredContent?: unknown
       isError?: boolean
+      tools?: Array<{ name?: string }>
     }
     error?: { message?: string }
   }
@@ -114,6 +115,18 @@ export function parseToolResult(result: McpResponse["body"]["result"]): SearchRe
   return results
 }
 
+export function findWebSearchTool(tools: unknown): string | undefined {
+  if (!Array.isArray(tools)) return undefined
+  const names = tools.flatMap((tool): string[] =>
+    typeof (tool as { name?: unknown })?.name === "string" ? [(tool as { name: string }).name] : [],
+  )
+  return (
+    names.find((name) => name === "web_search") ??
+    names.find((name) => name.endsWith("__web_search")) ??
+    names.find((name) => /(?:^|__)web_search$/.test(name))
+  )
+}
+
 export async function searchMagpie(input: {
   url: string
   key: string
@@ -146,14 +159,26 @@ export async function searchMagpie(input: {
   const sessionID = initialized.response.headers.get("mcp-session-id") ?? undefined
 
   await post(input.url, input.key, { method: "notifications/initialized" }, sessionID, signal)
+
+  // The standalone /mcp/magpie/web-search server exposes "web_search", while
+  // the /mcp/magpie/hub router names the same tool "magpie-web-search__web_search".
+  // Discover the name so websearchURL can point at either endpoint.
+  let toolName = "web_search"
+  try {
+    const listed = await post(input.url, input.key, { id: 2, method: "tools/list", params: {} }, sessionID, signal)
+    toolName = findWebSearchTool(listed.body?.result?.tools) ?? toolName
+  } catch {
+    // Older MCP servers may not support tools/list; try the standalone tool name.
+  }
+
   const called = await post(
     input.url,
     input.key,
     {
-      id: 2,
+      id: 3,
       method: "tools/call",
       params: {
-        name: "web_search",
+        name: toolName,
         arguments: { query: input.query, count: 8, search_context_size: "high" },
       },
     },

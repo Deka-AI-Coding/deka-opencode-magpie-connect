@@ -52,7 +52,7 @@ If `opencode.jsonc` already declares a `providers.magpie` entry (e.g. hand-writt
 
 ## Native web search
 
-Magpie advertises search at `/mcp/magpie/web-search`, using MCP Streamable HTTP rather than a plain REST endpoint. The plugin implements that protocol internally and registers a native OpenCode websearch provider. It does **not** add an MCP server or a separate MCP search tool.
+Magpie advertises search at `/mcp/magpie/web-search`, using MCP Streamable HTTP rather than a plain REST endpoint. The plugin implements that protocol internally and registers a native OpenCode websearch provider. It does **not** add an MCP server or a separate MCP search tool. The same `web_search` tool is also available through the hub at `/mcp/magpie/hub` (named `magpie-web-search__web_search` there); the plugin discovers the tool name via MCP `tools/list`, so `websearchURL` may point at either endpoint.
 
 Select it in `opencode.jsonc`:
 
@@ -74,7 +74,7 @@ The stock `web_search` tool now uses Magpie's configured search backend and retu
       "baseURL": "https://magpie.example.com/v1",
       // optional: "websearch": false,
       // "websearchID": "magpie",
-      // "websearchURL": "https://magpie.example.com/mcp/magpie/web-search",
+      // "websearchURL": "https://magpie.example.com/mcp/magpie/web-search", // or ".../mcp/magpie/hub"
       // "websearchEnv": "MAGPIE_WEBSEARCH_API_KEY"
     }
   }]

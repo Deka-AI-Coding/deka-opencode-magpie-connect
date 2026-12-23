@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { parseSearchText, parseToolResult } from "./websearch"
+import { findWebSearchTool, parseSearchText, parseToolResult } from "./websearch"
 
 test("parses Magpie's numbered title, URL and content response", () => {
   const results = parseSearchText(
@@ -41,4 +41,13 @@ test("surfaces MCP tool errors", () => {
   expect(() =>
     parseToolResult({ isError: true, content: [{ type: "text", text: "search unavailable" }] }),
   ).toThrow("search unavailable")
+})
+
+test("discovers web_search in the standalone server and hub tool names", () => {
+  expect(findWebSearchTool([{ name: "web_search" }, { name: "web_fetch" }])).toBe("web_search")
+  expect(findWebSearchTool([{ name: "magpie-web-search__web_search" }, { name: "magpie-web-search__web_fetch" }])).toBe(
+    "magpie-web-search__web_search",
+  )
+  expect(findWebSearchTool([{ name: "web_fetch" }])).toBeUndefined()
+  expect(findWebSearchTool(undefined)).toBeUndefined()
 })
